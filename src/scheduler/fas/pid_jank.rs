@@ -26,14 +26,21 @@ use super::FasController;
 pub(super) fn upper_increase_factor(
     actual_ms: f32,
     predicted_ms: f32,
-    budget_ms: f32,
+    reactive_budget_ms: f32,
+    prediction_budget_ms: f32,
     util: Option<f32>,
     has_trend: bool,
 ) -> f32 {
     // A real late frame keeps the existing recovery behavior.
     // Before a miss, only allow a smaller predictive increase when a sustained
     // positive frame-time trend projects a budget violation.
-    if !actual_ms.is_finite() || !predicted_ms.is_finite() || !budget_ms.is_finite() || budget_ms <= 0.0 {
+    if !actual_ms.is_finite()
+        || !predicted_ms.is_finite()
+        || !reactive_budget_ms.is_finite()
+        || !prediction_budget_ms.is_finite()
+        || reactive_budget_ms <= 0.0
+        || prediction_budget_ms <= 0.0
+    {
         return 0.0;
     }
 
@@ -43,10 +50,10 @@ pub(super) fn upper_increase_factor(
         ((value - LOW_UTIL) / (HIGH_UTIL - LOW_UTIL)).clamp(0.0, 1.0)
     });
 
-    if actual_ms > budget_ms {
+    if actual_ms > reactive_budget_ms {
         load_factor
-    } else if has_trend && predicted_ms > budget_ms {
-        let projected_overrun = (predicted_ms / budget_ms - 1.0).clamp(0.0, 0.10);
+    } else if has_trend && predicted_ms > prediction_budget_ms {
+        let projected_overrun = (predicted_ms / prediction_budget_ms - 1.0).clamp(0.0, 0.10);
         // Predictive boosts ramp in gradually and are capped below a reactive boost.
         load_factor * (projected_overrun / 0.10) * 0.65
     } else {
@@ -255,23 +262,23 @@ mod tests {
     #[test]
     fn upper_limit_requires_a_late_frame_and_scales_with_cpu_load() {
         let budget_ms = 17.5;
-        assert_eq!(upper_increase_factor(16.0, 16.0, budget_ms, Some(1.0), false), 0.0);
-        assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, Some(0.0), false), 0.0);
-        assert!(upper_increase_factor(25.0, 25.0, budget_ms, Some(0.45), false) > 0.0);
+        assert_eq!(upper_increase_factor(16.0, 16.0, budget_ms, budget_ms, Some(1.0), false), 0.0);
+        assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, budget_ms, Some(0.0), false), 0.0);
+        assert!(upper_increase_factor(25.0, 25.0, budget_ms, budget_ms, Some(0.45), false) > 0.0);
         assert!(upper_increase_factor(25.0, 25.0, budget_ms, Some(0.45), false) < 1.0);
-        assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, Some(0.80), false), 1.0);
-        assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, None, false), 1.0);
+        assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, budget_ms, Some(0.80), false), 1.0);
+        assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, budget_ms, None, false), 1.0);
     }
 
     #[test]
     fn predictive_increase_is_smaller_than_reactive_increase() {
         let budget_ms = 16.67;
-        let predicted = upper_increase_factor(16.0, 18.0, budget_ms, Some(0.65), true);
-        let reactive = upper_increase_factor(18.0, 18.0, budget_ms, Some(0.65), false);
+        let predicted = upper_increase_factor(16.0, 18.0, budget_ms, budget_ms, Some(0.65), true);
+        let reactive = upper_increase_factor(18.0, 18.0, budget_ms, budget_ms, Some(0.65), false);
         assert!(predicted > 0.0);
         assert!(predicted < reactive);
-        assert_eq!(upper_increase_factor(16.0, 18.0, budget_ms, Some(0.20), true), 0.0);
-        assert_eq!(upper_increase_factor(16.0, 18.0, budget_ms, Some(0.65), false), 0.0);
+        assert_eq!(upper_increase_factor(16.0, 18.0, budget_ms, budget_ms, Some(0.20), true), 0.0);
+        assert_eq!(upper_increase_factor(16.0, 18.0, budget_ms, budget_ms, Some(0.65), false), 0.0);
     }
 
     #[test]
