@@ -98,6 +98,7 @@ pub struct FasController {
     // 温度感知
     pub(super) current_temperature: f64,
     pub(super) temp_threshold: f64,
+    pub(super) thermal_throttled: bool,
 
     // [新] CPU 负载数据 — 由 SystemLoadUpdate 事件更新
     foreground_load: Option<(f32, Instant)>,
@@ -168,6 +169,7 @@ impl FasController {
             cached_ema_budget: 17.54,
             current_temperature: 0.0,
             temp_threshold: 0.0,
+            thermal_throttled: false,
             foreground_load: None,
             current_package: String::new(),
             active_profile: None,
@@ -216,7 +218,11 @@ impl FasController {
 
     /// 获取有效 perf_ceil
     pub(super) fn effective_perf_ceil(&self) -> f32 {
-        self.cfg.perf_ceil
+        if self.thermal_throttled {
+            self.cfg.core_temp_throttle_perf.clamp(self.cfg.perf_floor, self.cfg.perf_ceil)
+        } else {
+            self.cfg.perf_ceil
+        }
     }
 
     pub(super) fn next_gear(&self) -> Option<f32> {
@@ -289,8 +295,34 @@ impl FasController {
         self.fps_gears = self.cfg.fps_gears.clone();
     }
 
-    pub fn set_temperature(&mut self, temp: f64) { self.current_temperature = temp; }
-    pub fn set_temp_threshold(&mut self, thresh: f64) { self.temp_threshold = thresh; }
+    fn refresh_thermal_state(&mut self) {
+        if self.temp_threshold <= 0.0 || !self.temp_threshold.is_finite() {
+            self.thermal_throttled = false;
+            return;
+        }
+
+        // 3°C release hysteresis avoids rapid cap toggling near the threshold.
+        if self.thermal_throttled {
+            if self.current_temperature <= self.temp_threshold - 3.0 {
+                self.thermal_throttled = false;
+            }
+        } else if self.current_temperature >= self.temp_threshold {
+            self.thermal_throttled = true;
+        }
+    }
+
+    pub fn set_temperature(&mut self, temp: f64) {
+        if !temp.is_finite() || temp < 0.0 {
+            return;
+        }
+        self.current_temperature = temp;
+        self.refresh_thermal_state();
+    }
+
+    pub fn set_temp_threshold(&mut self, thresh: f64) {
+        self.temp_threshold = if thresh.is_finite() { thresh.max(0.0) } else { 0.0 };
+        self.refresh_thermal_state();
+    }
 
     pub(super) fn reset_runtime(&mut self) {
         self.ceiling_feedback = CeilingFeedback::default();
