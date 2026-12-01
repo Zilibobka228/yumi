@@ -229,6 +229,8 @@ fas_rules:
   verify_freq_interval_secs: 3
   fixed_max_frame_ms: 500.0
   cold_boot_ms: 3500
+  core_temp_threshold: 0.0       # 温度保护阈值（℃），0 = 禁用
+  core_temp_throttle_perf: 0.70  # 达到阈值后限制 FAS perf 上限
 
   per_app_profiles:
     "com.miHoYo.GenshinImpact":
@@ -253,11 +255,11 @@ fas_rules:
 | `perf_init` | float | 0.45 | 正常启动时的初始 perf_index。 |
 | `perf_cold_boot` | float | 0.85 | 冷启动期间的 perf_index（前 3.5 秒）。 |
 | `freq_hysteresis` | float | 0.015 | 频率迟滞系数，防止相邻档位间频繁跳变。 |
-| `heavy_frame_threshold_ms` | float | 150.0 | 重帧阈值（毫秒），超过此值的帧被视为加载帧。 |
+| `heavy_frame_threshold_ms` | float | 150.0 | 重帧阈值（毫秒）；单个重帧仍进入 Jank 响应，只有持续重帧才会进入加载状态。 |
 | `loading_cumulative_ms` | float | 2500.0 | 累计重帧时长超过此值后进入加载状态。 |
 | `post_loading_perf` | float | 0.65 | 加载结束后的 perf_index。 |
 | `core_temp_threshold` | float | 0.0 | 温度降频阈值（℃），0 = 禁用。 |
-| `core_temp_throttle_perf` | float | 0.70 | 温度降频时的 perf 上限。 |
+| `core_temp_throttle_perf` | float | 0.70 | 温度达到阈值时的 perf 上限；触发后立即收敛到该上限，降温至阈值以下 3℃ 才解除，避免频繁切换。 |
 | `upgrade_confirm_frames` | int | 60 | 升档确认帧数，连续 N 帧达标才执行升档。 |
 | `downgrade_confirm_frames` | int | 90 | 降档确认帧数，连续 N 帧不达标才执行降档。 |
 | `upgrade_cooldown_after_downgrade` | int | 90 | 降档后升档冷却帧数，防止档位震荡。 |
