@@ -296,18 +296,28 @@ impl FasController {
     }
 
     fn refresh_thermal_state(&mut self) {
+        let was_throttled = self.thermal_throttled;
         if self.temp_threshold <= 0.0 || !self.temp_threshold.is_finite() {
             self.thermal_throttled = false;
-            return;
-        }
-
-        // 3°C release hysteresis avoids rapid cap toggling near the threshold.
-        if self.thermal_throttled {
+        } else if self.thermal_throttled {
+            // 3°C release hysteresis avoids rapid cap toggling near the threshold.
             if self.current_temperature <= self.temp_threshold - 3.0 {
                 self.thermal_throttled = false;
             }
         } else if self.current_temperature >= self.temp_threshold {
             self.thermal_throttled = true;
+        }
+
+        if self.thermal_throttled != was_throttled {
+            // Do not retain a high pre-throttle perf target and restore it in
+            // one jump when the device cools down.
+            if self.thermal_throttled {
+                let cap = self.cfg.core_temp_throttle_perf
+                    .clamp(self.cfg.perf_floor, self.cfg.perf_ceil);
+                self.perf_index = self.perf_index.min(cap);
+            }
+            self.pid.reset();
+            self.ceiling_feedback = Default::default();
         }
     }
 
@@ -371,10 +381,12 @@ mod thermal_tests {
         let mut controller = FasController::new();
         controller.set_temp_threshold(80.0);
         assert!(!controller.thermal_throttled);
+        controller.perf_index = 0.95;
 
         controller.set_temperature(80.0);
         assert!(controller.thermal_throttled);
         assert!((controller.effective_perf_ceil() - 0.70).abs() < 0.001);
+        assert!((controller.perf_index - 0.70).abs() < 0.001);
 
         // Avoid toggling the cap for small temperature fluctuations.
         controller.set_temperature(78.0);
