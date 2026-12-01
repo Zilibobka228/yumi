@@ -94,6 +94,8 @@ impl FasController {
             self.is_loading = false;
             self.fps_window.clear();
             self.ema_actual_ms = 0.0;
+            self.frame_time_trend_ms = 0.0;
+            self.frame_trend_samples = 0;
             self.pid.reset();
             self.downgrade_confirm_frames = 0;
             self.downgrade_boost_active = false;
@@ -242,6 +244,7 @@ impl FasController {
             upper_increase_factor(
                 actual_ms,
                 predicted_ms,
+                self.cached_ema_budget,
                 self.cached_budget_ms,
                 util,
                 has_trend,
