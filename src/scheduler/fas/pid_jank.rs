@@ -138,7 +138,7 @@ impl FasController {
         {
             // Short-horizon prediction: make a small ceiling increase before
             // the next few frames cross their budget, rather than waiting for jank.
-            let inc = (0.03 * raise_factor * norm).clamp(0.0, 0.025);
+            let inc = (0.03 * norm).clamp(0.0, 0.025);
             self.perf_index += inc;
             self.consecutive_normal_frames = 0;
             self.jank_streak = 0;
