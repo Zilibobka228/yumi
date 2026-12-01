@@ -50,6 +50,8 @@ impl FasController {
         self.upgrade_confirm_frames = 0;
         self.downgrade_confirm_frames = 0;
         self.ema_actual_ms = 0.0;
+        self.frame_time_trend_ms = 0.0;
+        self.frame_trend_samples = 0;
         self.pid.reset();
         self.fps_window.clear();
         let final_perf = if new_fps > old {
