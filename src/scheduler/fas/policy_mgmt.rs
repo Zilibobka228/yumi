@@ -141,7 +141,7 @@ impl FasController {
             }
         }
 
-        self.temp_threshold = new_rules.core_temp_threshold;
+        self.set_temp_threshold(new_rules.core_temp_threshold);
         self.refresh_cached_values();
         self.ceiling_feedback = Default::default();
         if limits_changed {
@@ -172,8 +172,9 @@ impl FasController {
             self.limits_checked_at = Instant::now();
         }
 
-        let floor = self.effective_perf_floor().min(self.cfg.perf_ceil);
-        let effective_perf = self.perf_index.clamp(floor, self.cfg.perf_ceil);
+        let ceil = self.effective_perf_ceil();
+        let floor = self.effective_perf_floor().min(ceil);
+        let effective_perf = self.perf_index.clamp(floor, ceil);
         let previous_perf = self.applied_perf;
         let mut all_applied = !self.policies.is_empty();
         let mut raised = false;
@@ -295,7 +296,7 @@ impl FasController {
         self.init_time = Instant::now();
         self.limits_checked_at = self.init_time;
         self.perf_index = self.cfg.perf_cold_boot;
-        self.temp_threshold = fas_rules.core_temp_threshold;
+        self.set_temp_threshold(fas_rules.core_temp_threshold);
         self.apply_freqs(false);
 
         info!("{}", t_with_args("fas-init-summary", &fluent_args!(
