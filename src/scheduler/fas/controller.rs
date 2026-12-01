@@ -361,3 +361,42 @@ impl FasController {
         self.post_jank_guard_frames = 0;
     }
 }
+
+#[cfg(test)]
+mod thermal_tests {
+    use super::FasController;
+
+    #[test]
+    fn thermal_cap_activates_and_releases_with_hysteresis() {
+        let mut controller = FasController::new();
+        controller.set_temp_threshold(80.0);
+        assert!(!controller.thermal_throttled);
+
+        controller.set_temperature(80.0);
+        assert!(controller.thermal_throttled);
+        assert!((controller.effective_perf_ceil() - 0.70).abs() < 0.001);
+
+        // Avoid toggling the cap for small temperature fluctuations.
+        controller.set_temperature(78.0);
+        assert!(controller.thermal_throttled);
+
+        controller.set_temperature(77.0);
+        assert!(!controller.thermal_throttled);
+        assert_eq!(controller.effective_perf_ceil(), controller.cfg.perf_ceil);
+    }
+
+    #[test]
+    fn zero_threshold_disables_thermal_cap_and_invalid_samples_are_ignored() {
+        let mut controller = FasController::new();
+        controller.set_temp_threshold(80.0);
+        controller.set_temperature(90.0);
+        assert!(controller.thermal_throttled);
+
+        controller.set_temp_threshold(0.0);
+        assert!(!controller.thermal_throttled);
+        controller.set_temp_threshold(80.0);
+        controller.set_temperature(f64::NAN);
+        assert_eq!(controller.current_temperature, 90.0);
+        assert!(controller.thermal_throttled);
+    }
+}
