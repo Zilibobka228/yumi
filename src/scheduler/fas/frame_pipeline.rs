@@ -308,3 +308,29 @@ impl FasController {
         }
     }
 }
+
+#[cfg(test)]
+mod loading_tests {
+    use super::FasController;
+
+    #[test]
+    fn isolated_heavy_frame_is_not_mistaken_for_a_loading_phase() {
+        let mut controller = FasController::new();
+        controller.cfg.loading_cumulative_ms = 500.0;
+
+        assert!(!controller.handle_loading(180.0, true));
+        assert!(!controller.is_loading);
+        assert_eq!(controller.loading_frames, 1);
+    }
+
+    #[test]
+    fn sustained_heavy_frames_enter_loading_phase() {
+        let mut controller = FasController::new();
+        controller.cfg.loading_cumulative_ms = 500.0;
+
+        assert!(!controller.handle_loading(180.0, true));
+        assert!(!controller.handle_loading(180.0, true));
+        assert!(controller.handle_loading(180.0, true));
+        assert!(controller.is_loading);
+    }
+}
