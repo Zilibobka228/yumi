@@ -260,7 +260,12 @@ impl FasRulesConfig {
         if !self.loading_perf_floor.is_finite() { self.loading_perf_floor = d_load_pf(); }
         if !self.loading_perf_ceiling.is_finite() { self.loading_perf_ceiling = d_load_pc(); }
         if !self.post_loading_perf.is_finite() { self.post_loading_perf = d_post_perf(); }
+        if !self.core_temp_threshold.is_finite() || self.core_temp_threshold < 0.0 {
+            self.core_temp_threshold = d_temp_thresh();
+        }
+        self.core_temp_threshold = self.core_temp_threshold.clamp(0.0, 150.0);
         if !self.core_temp_throttle_perf.is_finite() { self.core_temp_throttle_perf = d_temp_perf(); }
+        self.core_temp_throttle_perf = self.core_temp_throttle_perf.clamp(self.perf_floor, self.perf_ceil);
         if !self.app_switch_resume_perf.is_finite() { self.app_switch_resume_perf = d_switch_perf(); }
         // loading 上下限拍平，防止 frame_pipeline clamp(min>max) panic
         if self.loading_perf_floor > self.loading_perf_ceiling {
