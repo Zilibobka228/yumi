@@ -265,7 +265,7 @@ mod tests {
         assert_eq!(upper_increase_factor(16.0, 16.0, budget_ms, budget_ms, Some(1.0), false), 0.0);
         assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, budget_ms, Some(0.0), false), 0.0);
         assert!(upper_increase_factor(25.0, 25.0, budget_ms, budget_ms, Some(0.45), false) > 0.0);
-        assert!(upper_increase_factor(25.0, 25.0, budget_ms, Some(0.45), false) < 1.0);
+        assert!(upper_increase_factor(25.0, 25.0, budget_ms, budget_ms, Some(0.45), false) < 1.0);
         assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, budget_ms, Some(0.80), false), 1.0);
         assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, budget_ms, None, false), 1.0);
     }
