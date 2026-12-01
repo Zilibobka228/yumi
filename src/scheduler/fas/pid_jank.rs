@@ -282,6 +282,21 @@ mod tests {
     }
 
     #[test]
+    fn sustained_rising_frame_time_triggers_a_small_preemptive_boost() {
+        let mut controller = FasController::new();
+        controller.perf_index = 0.40;
+        controller.ema_actual_ms = 16.50;
+        controller.frame_time_trend_ms = 0.20;
+        controller.frame_trend_samples = 6;
+
+        // Current frame is within 60 FPS budget, but the 3-frame projection
+        // crosses it. The controller should act before a late frame occurs.
+        assert_eq!(controller.update_pid_and_jank(16.0, 0.5), "predict");
+        assert!(controller.perf_index > 0.40);
+        assert!(controller.perf_index <= 0.425);
+    }
+
+    #[test]
     fn stale_cpu_load_cannot_suppress_an_upper_limit_increase() {
         let mut controller = FasController::new();
         let sampled_at = Instant::now();
