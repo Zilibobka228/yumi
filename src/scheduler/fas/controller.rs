@@ -47,6 +47,9 @@ pub struct FasController {
     pub(super) applied_perf: Option<f32>,
     pub(super) ceiling_feedback: CeilingFeedback,
     pub(super) ema_actual_ms: f32,
+    // Smoothed frame-time slope (ms per frame) for short-horizon prediction.
+    pub(super) frame_time_trend_ms: f32,
+    pub(super) frame_trend_samples: u32,
 
     pub(super) policies: Vec<PolicyController>,
     pub(super) restore: Vec<PolicyFrequency>,
@@ -131,6 +134,8 @@ impl FasController {
             fps_gears: cfg.fps_gears.clone(),
             current_target_fps: 60.0,
             ema_actual_ms: 0.0,
+            frame_time_trend_ms: 0.0,
+            frame_trend_samples: 0,
             policies: Vec::new(),
             restore: Vec::new(),
             saved_perfmgr: Vec::new(),
@@ -294,6 +299,8 @@ impl FasController {
         // effective floor 上限 0.45 可能超过低 perf_ceil 配置，min 保证 clamp 边界合法
         self.perf_index = self.cfg.perf_init.clamp(floor.min(ceil), ceil);
         self.ema_actual_ms = 0.0;
+        self.frame_time_trend_ms = 0.0;
+        self.frame_trend_samples = 0;
         self.foreground_load = None;
         self.pid.reset();
         self.fps_window.clear();
