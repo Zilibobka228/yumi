@@ -26,6 +26,10 @@ use super::pid_jank::upper_increase_factor;
 use super::FasController;
 use super::gear_state::GearDecision;
 
+fn is_loading_candidate(actual_ms: f32, heavy_threshold_ms: f32, max_frame_ms: f32) -> bool {
+    actual_ms > heavy_threshold_ms && actual_ms <= max_frame_ms
+}
+
 impl FasController {
     // ════════════════════════════════════════════════════════════
     //  Phase 1: 冷启动 & 应用切换
@@ -206,23 +210,38 @@ impl FasController {
         if frame_delta_ns == 0 || self.policies.is_empty() { return; }
 
         let actual_ms = frame_delta_ns as f32 / 1_000_000.0;
-        let is_heavy = actual_ms > self.cfg.heavy_frame_threshold_ms;
         let max_ns = (self.cfg.fixed_max_frame_ms * 1_000_000.0) as u64;
+        let is_long_stall = frame_delta_ns > max_ns;
+        let is_heavy = is_loading_candidate(
+            actual_ms,
+            self.cfg.heavy_frame_threshold_ms,
+            self.cfg.fixed_max_frame_ms,
+        );
 
         if frame_delta_ns < self.min_frame_ns() { return; }
 
-        // Phase 1
-        if self.handle_early_exit(actual_ms) { return; }
+        // A very long gap from the same foreground PID is a missed-frame event,
+        // not evidence of an app switch or a loading phase. Keep it out of FPS
+        // statistics, but let the emergency jank controller see it.
+        if !is_long_stall && self.handle_early_exit(actual_ms) { return; }
 
-        // Phase 2
-        if self.handle_loading(actual_ms, is_heavy) { return; }
+        // Phase 2: long stalls must not accumulate toward the loading detector.
+        if is_long_stall && !self.is_loading {
+            self.loading_frames = 0;
+            self.loading_cumulative_ms = 0.0;
+            self.loading_normal_tolerance = 0;
+        } else if self.handle_loading(actual_ms, is_heavy) {
+            return;
+        }
         if self.is_loading { return; }
         if self.post_loading_ignore > 0 { self.post_loading_ignore -= 1; return; }
-        if frame_delta_ns > max_ns { return; }
 
-        // 帧率采样
-        let current_fps = 1_000_000_000.0 / frame_delta_ns as f32;
-        self.fps_window.push_frame_delta_ns(frame_delta_ns);
+        // Long stalls are deliberately excluded from FPS averages and gear decisions.
+        let current_fps = if is_long_stall { 0.0 } else {
+            let fps = 1_000_000_000.0 / frame_delta_ns as f32;
+            self.fps_window.push_frame_delta_ns(frame_delta_ns);
+            fps
+        };
         let avg_fps = self.fps_window.mean();
         let recent30 = self.fps_window.recent_mean(30);
         let util = self.foreground_util(now);
@@ -259,25 +278,29 @@ impl FasController {
         self.post_loading_downgrade_guard = self.post_loading_downgrade_guard.saturating_sub(1);
         self.jank_cooldown = self.jank_cooldown.saturating_sub(1);
 
-        // Phase 3: 齿轮
-        match self.evaluate_gear(avg_fps, recent30, raise_factor) {
-            GearDecision::Upgrade { target, perf, dampen } |
-            GearDecision::Downgrade { target, perf, dampen } => {
-                self.do_gear_switch(target, perf, dampen);
-                self.apply_freqs(rollback.is_some());
-                return;
+        // Phase 3: gear selection only uses statistically valid frame samples.
+        if !is_long_stall {
+            match self.evaluate_gear(avg_fps, recent30, raise_factor) {
+                GearDecision::Upgrade { target, perf, dampen } |
+                GearDecision::Downgrade { target, perf, dampen } => {
+                    self.do_gear_switch(target, perf, dampen);
+                    self.apply_freqs(rollback.is_some());
+                    return;
+                }
+                GearDecision::Hold => {}
             }
-            GearDecision::Hold => {}
         }
 
         // Phase 5: PID + Jank
         let act = self.update_pid_and_jank(actual_ms, raise_factor);
 
         // Phase 6: 衰减
-        if actual_ms <= self.cached_ema_budget {
+        if !is_long_stall && actual_ms <= self.cached_ema_budget {
             self.apply_fast_decay(current_fps);
         }
-        self.update_stability_forgiveness(avg_fps);
+        if !is_long_stall {
+            self.update_stability_forgiveness(avg_fps);
+        }
 
         // 心跳日志
         if log_enabled!(Level::Debug) && self.last_heartbeat_log.elapsed() >= Duration::from_secs(1) {
@@ -321,6 +344,12 @@ mod loading_tests {
         assert!(!controller.handle_loading(180.0, true));
         assert!(!controller.is_loading);
         assert_eq!(controller.loading_frames, 1);
+    }
+
+    #[test]
+    fn isolated_long_stall_is_not_a_loading_candidate() {
+        assert!(!super::is_loading_candidate(650.0, 100.0, 500.0));
+        assert!(super::is_loading_candidate(180.0, 100.0, 500.0));
     }
 
     #[test]
