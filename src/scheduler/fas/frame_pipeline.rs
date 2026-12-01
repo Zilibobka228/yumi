@@ -79,7 +79,7 @@ impl FasController {
                     "new_perf" => format!("{:.2}", self.perf_index)
                 )));
             }
-            return true;
+            return self.is_loading;
         }
 
         if self.loading_frames > 0 {
