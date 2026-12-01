@@ -121,12 +121,20 @@ impl FasController {
         let ema_input_ms = actual_ms.min(self.cached_ema_budget * 2.0);
         if self.ema_actual_ms <= 0.0 {
             self.ema_actual_ms = ema_input_ms;
+            self.frame_time_trend_ms = 0.0;
+            self.frame_trend_samples = 1;
         } else {
+            let previous_ema = self.ema_actual_ms;
             let fps_factor = (self.current_target_fps / 60.0).clamp(0.5, 2.5);
             let a_up = (0.15 * fps_factor).clamp(0.10, 0.35);
             let a_down = ((0.25 + (1.0 - norm) * 0.25) * fps_factor).clamp(0.15, 0.45);
-            let a = if ema_input_ms > self.ema_actual_ms { a_up } else { a_down };
-            self.ema_actual_ms = self.ema_actual_ms * (1.0 - a) + ema_input_ms * a;
+            let a = if ema_input_ms > previous_ema { a_up } else { a_down };
+            self.ema_actual_ms = previous_ema * (1.0 - a) + ema_input_ms * a;
+
+            // Track the EMA's per-frame slope, not raw frame-time noise.
+            let ema_step = self.ema_actual_ms - previous_ema;
+            self.frame_time_trend_ms = self.frame_time_trend_ms * 0.70 + ema_step * 0.30;
+            self.frame_trend_samples = self.frame_trend_samples.saturating_add(1);
         }
     }
 
@@ -224,8 +232,20 @@ impl FasController {
             self.post_jank_perf_floor = 0.0;
             self.post_jank_guard_frames = 0;
         }
+        // Update the trend before gear/PID decisions so the controller can
+        // react to a sustained rise in frame time before an actual missed frame.
+        self.update_ema(actual_ms);
+        let predicted_ms = self.ema_actual_ms + self.frame_time_trend_ms.max(0.0) * 3.0;
+        let has_trend = self.frame_trend_samples >= 6
+            && self.frame_time_trend_ms > self.cached_budget_ms * 0.003;
         let raise_factor = if self.ceiling_feedback.can_raise(now) {
-            upper_increase_factor(actual_ms, self.cached_ema_budget, util)
+            upper_increase_factor(
+                actual_ms,
+                predicted_ms,
+                self.cached_budget_ms,
+                util,
+                has_trend,
+            )
         } else {
             0.0
         };
@@ -246,9 +266,6 @@ impl FasController {
             }
             GearDecision::Hold => {}
         }
-
-        // Phase 4: EMA
-        self.update_ema(actual_ms);
 
         // Phase 5: PID + Jank
         let act = self.update_pid_and_jank(actual_ms, raise_factor);
