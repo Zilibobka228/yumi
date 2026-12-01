@@ -212,7 +212,7 @@ impl FasController {
 
         // 帧率采样
         let current_fps = 1_000_000_000.0 / frame_delta_ns as f32;
-        self.fps_window.push(current_fps);
+        self.fps_window.push_frame_delta_ns(frame_delta_ns);
         let avg_fps = self.fps_window.mean();
         let recent30 = self.fps_window.recent_mean(30);
         let util = self.foreground_util(now);
