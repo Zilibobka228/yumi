@@ -23,15 +23,35 @@ use crate::fluent_args;
 use super::pid::scale_frames;
 use super::FasController;
 
-pub(super) fn upper_increase_factor(actual_ms: f32, budget_ms: f32, util: Option<f32>) -> f32 {
-    if actual_ms <= budget_ms {
+pub(super) fn upper_increase_factor(
+    actual_ms: f32,
+    predicted_ms: f32,
+    budget_ms: f32,
+    util: Option<f32>,
+    has_trend: bool,
+) -> f32 {
+    // A real late frame keeps the existing recovery behavior.
+    // Before a miss, only allow a smaller predictive increase when a sustained
+    // positive frame-time trend projects a budget violation.
+    if !actual_ms.is_finite() || !predicted_ms.is_finite() || !budget_ms.is_finite() || budget_ms <= 0.0 {
         return 0.0;
     }
 
-    // 有新样本时按 CPU 压力决定升幅。缺少样本时允许帧时间独立触发恢复。
     const LOW_UTIL: f32 = 0.30;
     const HIGH_UTIL: f32 = 0.65;
-    util.map_or(1.0, |util| ((util - LOW_UTIL) / (HIGH_UTIL - LOW_UTIL)).clamp(0.0, 1.0))
+    let load_factor = util.map_or(1.0, |value| {
+        ((value - LOW_UTIL) / (HIGH_UTIL - LOW_UTIL)).clamp(0.0, 1.0)
+    });
+
+    if actual_ms > budget_ms {
+        load_factor
+    } else if has_trend && predicted_ms > budget_ms {
+        let projected_overrun = (predicted_ms / budget_ms - 1.0).clamp(0.0, 0.10);
+        // Predictive boosts ramp in gradually and are capped below a reactive boost.
+        load_factor * (projected_overrun / 0.10) * 0.65
+    } else {
+        0.0
+    }
 }
 
 impl FasController {
@@ -103,6 +123,19 @@ impl FasController {
             self.jank_cooldown = self.jank_cooldown.max(
                 (scale_frames(self.cfg.jank_cooldown_frames, self.current_target_fps) as f32 * fps_cd_scale) as u32);
             jank_guard = Some((0.50, 0.45, scale_frames(30, self.current_target_fps)));
+        } else if raise_factor > 0.0
+            && actual_ms <= budget_ms
+            && self.frame_trend_samples >= 6
+            && self.frame_time_trend_ms > budget_ms * 0.003
+            && self.ema_actual_ms + self.frame_time_trend_ms * 3.0 > budget_ms
+        {
+            // Short-horizon prediction: make a small ceiling increase before
+            // the next few frames cross their budget, rather than waiting for jank.
+            let inc = (0.03 * raise_factor * norm).clamp(0.0, 0.025);
+            self.perf_index += inc;
+            self.consecutive_normal_frames = 0;
+            self.jank_streak = 0;
+            act = "predict";
         } else {
             self.jank_streak = 0;
             if late {
@@ -222,12 +255,23 @@ mod tests {
     #[test]
     fn upper_limit_requires_a_late_frame_and_scales_with_cpu_load() {
         let budget_ms = 17.5;
-        assert_eq!(upper_increase_factor(16.0, budget_ms, Some(1.0)), 0.0);
-        assert_eq!(upper_increase_factor(25.0, budget_ms, Some(0.0)), 0.0);
-        assert!(upper_increase_factor(25.0, budget_ms, Some(0.45)) > 0.0);
-        assert!(upper_increase_factor(25.0, budget_ms, Some(0.45)) < 1.0);
-        assert_eq!(upper_increase_factor(25.0, budget_ms, Some(0.80)), 1.0);
-        assert_eq!(upper_increase_factor(25.0, budget_ms, None), 1.0);
+        assert_eq!(upper_increase_factor(16.0, 16.0, budget_ms, Some(1.0), false), 0.0);
+        assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, Some(0.0), false), 0.0);
+        assert!(upper_increase_factor(25.0, 25.0, budget_ms, Some(0.45), false) > 0.0);
+        assert!(upper_increase_factor(25.0, 25.0, budget_ms, Some(0.45), false) < 1.0);
+        assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, Some(0.80), false), 1.0);
+        assert_eq!(upper_increase_factor(25.0, 25.0, budget_ms, None, false), 1.0);
+    }
+
+    #[test]
+    fn predictive_increase_is_smaller_than_reactive_increase() {
+        let budget_ms = 16.67;
+        let predicted = upper_increase_factor(16.0, 18.0, budget_ms, Some(0.65), true);
+        let reactive = upper_increase_factor(18.0, 18.0, budget_ms, Some(0.65), false);
+        assert!(predicted > 0.0);
+        assert!(predicted < reactive);
+        assert_eq!(upper_increase_factor(16.0, 18.0, budget_ms, Some(0.20), true), 0.0);
+        assert_eq!(upper_increase_factor(16.0, 18.0, budget_ms, Some(0.65), false), 0.0);
     }
 
     #[test]
