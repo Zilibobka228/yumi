@@ -308,14 +308,15 @@ impl FasController {
             self.thermal_throttled = true;
         }
 
+        if self.thermal_throttled {
+            // Also enforce updated limits after a WebUI hot reload while
+            // already throttled; do not retain a higher pre-throttle target.
+            let cap = self.cfg.core_temp_throttle_perf
+                .clamp(self.cfg.perf_floor, self.cfg.perf_ceil);
+            self.perf_index = self.perf_index.min(cap);
+        }
+
         if self.thermal_throttled != was_throttled {
-            // Do not retain a high pre-throttle perf target and restore it in
-            // one jump when the device cools down.
-            if self.thermal_throttled {
-                let cap = self.cfg.core_temp_throttle_perf
-                    .clamp(self.cfg.perf_floor, self.cfg.perf_ceil);
-                self.perf_index = self.perf_index.min(cap);
-            }
             self.pid.reset();
             self.ceiling_feedback = Default::default();
         }
@@ -395,6 +396,8 @@ mod thermal_tests {
         controller.set_temperature(77.0);
         assert!(!controller.thermal_throttled);
         assert_eq!(controller.effective_perf_ceil(), controller.cfg.perf_ceil);
+        // Cooling removes the cap, but must not restore the old high target.
+        assert!((controller.perf_index - 0.70).abs() < 0.001);
     }
 
     #[test]
