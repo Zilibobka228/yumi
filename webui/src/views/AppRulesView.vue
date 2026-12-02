@@ -77,12 +77,15 @@ const openMenu = (pkg: string) => {
 
 const onSelectAction = async (item: any) => {
   showActionSheet.value = false;
-  if (item.isDelete) {
-    delete store.appRules[selectedPkg.value];
-    await Bridge.saveAppRule(selectedPkg.value, '');
-  } else {
-    store.appRules[selectedPkg.value] = item.modeKey;
-    await Bridge.saveAppRule(selectedPkg.value, item.modeKey);
+  const pkg = selectedPkg.value;
+  const nextMode = item.isDelete ? '' : item.modeKey;
+  try {
+    // Persist first; update reactive state only after the write succeeds.
+    await Bridge.saveAppRule(pkg, nextMode);
+    if (item.isDelete) delete store.appRules[pkg];
+    else store.appRules[pkg] = nextMode;
+  } catch (e) {
+    toast(t('save_failed'));
   }
 };
 </script>
