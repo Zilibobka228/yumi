@@ -359,3 +359,41 @@ impl Default for FasRulesConfig {
         }
     }
 }
+
+
+#[cfg(test)]
+mod normalization_tests {
+    use super::*;
+
+    #[test]
+    fn normalize_clamps_global_and_per_app_frame_margins() {
+        let mut cfg = FasRulesConfig::default();
+        cfg.fps_margin = 45.0;
+        cfg.per_app_profiles.insert(
+            "game.high".to_string(),
+            PerAppProfile { target_fps: None, fps_margin: Some(40.0) },
+        );
+        cfg.per_app_profiles.insert(
+            "game.invalid".to_string(),
+            PerAppProfile { target_fps: None, fps_margin: Some(f32::NAN) },
+        );
+        cfg.per_app_margins.insert("game.legacy".to_string(), f32::INFINITY);
+
+        cfg.normalize();
+
+        assert_eq!(cfg.fps_margin, 30.0);
+        assert_eq!(cfg.per_app_profiles["game.high"].fps_margin, Some(30.0));
+        assert_eq!(cfg.per_app_profiles["game.invalid"].fps_margin, None);
+        assert_eq!(cfg.per_app_margins["game.legacy"], default_fps_margin());
+    }
+
+    #[test]
+    fn normalize_restores_non_finite_global_frame_margin() {
+        let mut cfg = FasRulesConfig::default();
+        cfg.fps_margin = f32::NAN;
+
+        cfg.normalize();
+
+        assert_eq!(cfg.fps_margin, default_fps_margin());
+    }
+}
