@@ -73,4 +73,5 @@ export default {
   name_empty: 'Name cannot be empty',
   governor_exists: 'Governor already exists',
   path_exists: 'Path already exists'
+  invalid_value: 'Enter a valid value for this setting.',
 } as const;
