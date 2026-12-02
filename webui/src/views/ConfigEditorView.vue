@@ -105,6 +105,8 @@ const openGovernorSheet = async () => {
       .filter(name => name !== 'system' && /^[a-zA-Z0-9_-]+$/.test(name)
         && otherPolicies.every(names => names.includes(name)))
       .sort();
+  } catch (e) {
+    toast(t('load_failed'));
   } finally {
     governorLoading.value = false;
   }
@@ -128,13 +130,14 @@ const collectExpandPaths = (obj: any, basePath: string): string[] => {
 
 const loadData = async () => {
   loading.value = true;
+  currentData.value = {};
+  activeNames.value = [];
   try {
     currentData.value = activeTab.value === 'rules'
       ? await Bridge.getRulesConfig()
       : await Bridge.getMainConfig();
     activeNames.value = collectExpandPaths(displayedData.value, '');
   } catch (e) {
-    // 3. 替换为原生 toast
     toast(t('load_failed'));
   } finally {
     loading.value = false;
