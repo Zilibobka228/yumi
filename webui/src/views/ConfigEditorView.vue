@@ -201,21 +201,53 @@ const handleItemClick = (fullPath: string, value: any) => {
 const confirmEdit = () => {
   if (editingFrequencySteps.value && !validFrequencySteps.value) return;
   let val: any = editingValue.value;
-  if (editingType.value === 'number') val = Number(val);
-  
-  if (editingType.value === 'array') {
-    const strArray = val.split(',').map((s: string) => s.trim()).filter((s: string) => s !== '');
-    
-    if (editingKeyPath.value.includes('fps')) {
-      val = strArray.map(Number).filter((n: number) => !isNaN(n));
-    } else if (editingKeyPath.value.endsWith('cluster_profiles')) {
-      val = strArray.map(Number).filter((n: number) => !isNaN(n)).map((n: number) => ({ capacity_weight: n }));
-    } else {
-      val = strArray;
+
+  if (editingType.value === 'number') {
+    val = Number(val);
+    if (!Number.isFinite(val)) {
+      toast(t('invalid_value'));
+      return;
+    }
+    const field = editingKeyPath.value.split('/').pop() || '';
+    const unsignedIntegerFields = new Set([
+      'loading_normal_tolerance', 'post_loading_ignore_frames',
+      'post_loading_downgrade_guard', 'upgrade_confirm_frames',
+      'downgrade_confirm_frames', 'upgrade_cooldown_after_downgrade',
+      'gear_dampen_frames', 'downgrade_boost_duration',
+      'fast_decay_frame_threshold', 'jank_cooldown_frames',
+      'freq_force_reapply_interval', 'cold_boot_ms',
+      'verify_freq_interval_secs', 'down_rate_limit_ticks',
+      'up_rate_limit_ticks', 'freq_range_steps_below'
+    ]);
+    if (unsignedIntegerFields.has(field) && (!Number.isInteger(val) || val < 0)) {
+      toast(t('invalid_value'));
+      return;
     }
   }
+
+  if (editingType.value === 'array') {
+    const entries = val.split(',').map((s: string) => s.trim()).filter((s: string) => s !== '');
+    if (editingKeyPath.value.endsWith('cluster_profiles')) {
+      const weights = entries.map(Number);
+      if (weights.some((n: number) => !Number.isFinite(n) || n <= 0)) {
+        toast(t('invalid_value'));
+        return;
+      }
+      val = weights.map((capacity_weight: number) => ({ capacity_weight }));
+    } else if (editingKeyPath.value.includes('fps')) {
+      const gears = entries.map(Number);
+      if (gears.length === 0 || gears.some((n: number) => !Number.isFinite(n) || n <= 0)) {
+        toast(t('invalid_value'));
+        return;
+      }
+      val = gears;
+    } else {
+      val = entries;
+    }
+  }
+
   setDeepValue(currentData.value, editingKeyPath.value, val);
-  saveConfig();
+  void saveConfig();
   showEditDialog.value = false;
 };
 
