@@ -234,6 +234,28 @@ impl FasRulesConfig {
         if !self.pid.ki.is_finite() { self.pid.ki = default_ki(); }
         if !self.pid.kd.is_finite() { self.pid.kd = default_kd(); }
 
+        // Frame-time margin must be finite and non-negative. A very large
+        // margin would collapse the EMA budget to its 1ms safety floor.
+        if !self.fps_margin.is_finite() {
+            self.fps_margin = default_fps_margin();
+        }
+        self.fps_margin = self.fps_margin.clamp(0.0, 30.0);
+        for profile in self.per_app_profiles.values_mut() {
+            if let Some(margin) = profile.fps_margin.as_mut() {
+                if !margin.is_finite() {
+                    profile.fps_margin = None;
+                } else {
+                    *margin = margin.clamp(0.0, 30.0);
+                }
+            }
+        }
+        for margin in self.per_app_margins.values_mut() {
+            if !margin.is_finite() {
+                *margin = default_fps_margin();
+            }
+            *margin = margin.clamp(0.0, 30.0);
+        }
+
         // fps_gears 过滤非法值，空时回退默认档位
         self.fps_gears.retain(|&g| g.is_finite() && g > 0.0);
         if self.fps_gears.is_empty() {
