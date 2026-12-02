@@ -45,9 +45,30 @@ const RealBridge = {
     if (errno !== 0) throw new Error(i18n.global.t('write_failed', { path }) as string);
   },
 
-  async getRulesConfig(): Promise<any> { try { return yaml.load(await this.readFile(PATHS.RULES_YAML)) || {}; } catch (e) { return {}; } },
-  async saveRulesConfig(config: any): Promise<void> { await this.writeFile(PATHS.RULES_YAML, yaml.dump(config)); },
-  async getMainConfig(): Promise<any> { try { return yaml.load(await this.readFile(PATHS.CONFIG_YAML)) || {}; } catch (e) { return {}; } },
+  // Never convert read/parse failures into an empty object: saving that
+  // fallback could destroy the user's existing configuration.
+  async getRulesConfig(): Promise<any> {
+    const parsed = yaml.load(await this.readFile(PATHS.RULES_YAML));
+    if (parsed == null) return {};
+    if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Invalid rules.yaml: expected a mapping at the document root');
+    }
+    return parsed;
+  },
+  async saveRulesConfig(config: any): Promise<void> {
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      throw new Error('Refusing to save invalid rules configuration');
+    }
+    await this.writeFile(PATHS.RULES_YAML, yaml.dump(config));
+  },
+  async getMainConfig(): Promise<any> {
+    const parsed = yaml.load(await this.readFile(PATHS.CONFIG_YAML));
+    if (parsed == null) return {};
+    if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Invalid config.yaml: expected a mapping at the document root');
+    }
+    return parsed;
+  },
   async saveMainConfig(config: any): Promise<void> { await this.writeFile(PATHS.CONFIG_YAML, yaml.dump(config)); toast(i18n.global.t('core_config_saved') as string); },
 
   async getCurrentMode(): Promise<string> { try { return (await this.readFile(PATHS.CURRENT_MODE)).trim(); } catch (e) { return 'balance'; } },
