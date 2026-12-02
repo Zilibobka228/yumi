@@ -66,9 +66,9 @@ export const MockBridge = {
     // Per-app FAS profiles are optional; the runtime falls back to global
     // fps_gears/fps_margin when no explicit profile exists.
   },  async getRulesConfig(): Promise<any> { await delay(300); return JSON.parse(JSON.stringify(mockRules)); },
-  async saveRulesConfig(config: any): Promise<void> { await delay(400); Object.assign(mockRules, config); },
+  async saveRulesConfig(config: any): Promise<void> { await delay(400); for (const key of Object.keys(mockRules)) delete (mockRules as any)[key]; Object.assign(mockRules, JSON.parse(JSON.stringify(config))); },
   async getMainConfig(): Promise<any> { await delay(300); return JSON.parse(JSON.stringify(mockConfig)); },
-  async saveMainConfig(config: any): Promise<void> { await delay(400); Object.assign(mockConfig, config); },
+  async saveMainConfig(config: any): Promise<void> { await delay(400); for (const key of Object.keys(mockConfig)) delete (mockConfig as any)[key]; Object.assign(mockConfig, JSON.parse(JSON.stringify(config))); },
   async getDaemonLog(): Promise<string> {
     await delay(300);
     return `[2026-02-23 02:31:07] [INFO] [yumi] daemon is running smoothly.\n[2026-02-23 02:48:18] [INFO] [Scheduler] Active mode: ${simulatedModeTxt}`;
