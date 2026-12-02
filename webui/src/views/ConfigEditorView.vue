@@ -252,12 +252,20 @@ const confirmEdit = () => {
 };
 
 const onSelectMode = (a: any) => { currentData.value.global_mode = a.modeKey; saveConfig(); showModeSheet.value = false; };
-const onSelectAppMode = (a: any) => {
+const onSelectAppMode = async (a: any) => {
   const pkg = editingKeyPath.value.split('/').pop() || '';
-  if (a.isDelete) delete currentData.value.app_modes[pkg];
-  else currentData.value.app_modes[pkg] = a.modeKey;
-  saveConfig(); showAppModeSheet.value = false;
+  const next = { ...currentData.value, app_modes: { ...(currentData.value.app_modes || {}) } };
+  if (a.isDelete) delete next.app_modes[pkg];
+  else next.app_modes[pkg] = a.modeKey;
+  try {
+    await Bridge.saveRulesConfig(next);
+    currentData.value = next;
+  } catch (e) {
+    toast(t('save_failed'));
+  }
+  showAppModeSheet.value = false;
 };
+
 const onSelectLanguage = (a: any) => { setDeepValue(currentData.value, 'meta/language', a.langCode); saveConfig(); showLanguageSheet.value = false; };
 const onSelectLoglevel = (a: any) => { setDeepValue(currentData.value, 'meta/loglevel', a.level); saveConfig(); showLoglevelSheet.value = false; };
 const onSelectGovernor = (action: { governor: string }) => {
