@@ -63,17 +63,8 @@ export const MockBridge = {
       (mockRules.app_modes as any)[pkg] = mode; 
     }
 
-    // 同步初始化 per_app_profiles 逻辑
-    if (mode === 'fas') {
-      if (!mockRules.fas_rules) (mockRules.fas_rules as any) = {};
-      if (!mockRules.fas_rules.per_app_profiles) (mockRules.fas_rules.per_app_profiles as any) = {};
-      
-      if (!(mockRules.fas_rules.per_app_profiles as any)[pkg]) {
-        (mockRules.fas_rules.per_app_profiles as any)[pkg] = {
-          target_fps: [30, 60, 90, 120],
-          fps_margin: 3.0
-        };
-      }
+    // Per-app FAS profiles are optional; the runtime falls back to global
+    // fps_gears/fps_margin when no explicit profile exists.
     }
   },  async getRulesConfig(): Promise<any> { await delay(300); return JSON.parse(JSON.stringify(mockRules)); },
   async saveRulesConfig(config: any): Promise<void> { await delay(400); Object.assign(mockRules, config); },
