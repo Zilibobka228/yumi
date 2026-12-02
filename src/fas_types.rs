@@ -241,12 +241,10 @@ impl FasRulesConfig {
         }
         self.fps_margin = self.fps_margin.clamp(0.0, 30.0);
         for profile in self.per_app_profiles.values_mut() {
-            if let Some(margin) = profile.fps_margin.as_mut() {
-                if !margin.is_finite() {
-                    profile.fps_margin = None;
-                } else {
-                    *margin = margin.clamp(0.0, 30.0);
-                }
+            if profile.fps_margin.map_or(false, |margin| !margin.is_finite()) {
+                profile.fps_margin = None;
+            } else if let Some(margin) = profile.fps_margin.as_mut() {
+                *margin = margin.clamp(0.0, 30.0);
             }
         }
         for margin in self.per_app_margins.values_mut() {
