@@ -65,7 +65,6 @@ export const MockBridge = {
 
     // Per-app FAS profiles are optional; the runtime falls back to global
     // fps_gears/fps_margin when no explicit profile exists.
-    }
   },  async getRulesConfig(): Promise<any> { await delay(300); return JSON.parse(JSON.stringify(mockRules)); },
   async saveRulesConfig(config: any): Promise<void> { await delay(400); Object.assign(mockRules, config); },
   async getMainConfig(): Promise<any> { await delay(300); return JSON.parse(JSON.stringify(mockConfig)); },
