@@ -258,17 +258,21 @@ impl FasController {
     /// 通知 FAS 当前前台游戏变化
     pub fn set_game(&mut self, _pid: i32, package: &str) {
         self.current_package = package.to_string();
+
+        // Always start from global defaults. Without this reset, switching from
+        // an app with a custom profile to one without it leaks the old app's
+        // FPS gears and margin into the new game's control loop.
+        self.fps_margin = self.cfg.fps_margin;
+        self.fps_gears = self.cfg.fps_gears.clone();
+
         let profile = self.cfg.per_app_profiles.get(package).cloned();
         if let Some(ref p) = profile {
-            if let Some(m) = p.fps_margin { self.fps_margin = m; }
+            if let Some(margin) = p.fps_margin {
+                self.fps_margin = margin;
+            }
             if let Some(ref gears) = p.target_fps {
                 if !gears.is_empty() {
                     self.fps_gears = gears.clone();
-                    if !self.fps_gears.iter().any(|&g| (g - self.current_target_fps).abs() < 0.5) {
-                        self.current_target_fps = self.fps_gears.iter().copied()
-                            .fold(60.0_f32, f32::max);
-                    }
-                    self.refresh_cached_values();
                 }
             }
             info!("{}", t_with_args("fas-set-game", &fluent_args!(
@@ -282,6 +286,13 @@ impl FasController {
                 "gears" => format!("{:?}", self.fps_gears)
             )));
         }
+
+        if !self.fps_gears.iter().any(|&gear| (gear - self.current_target_fps).abs() < 0.5) {
+            self.current_target_fps = self.fps_gears.iter().copied()
+                .fold(60.0_f32, f32::max);
+        }
+        // Margin and gear changes both affect the frame budget and PID gains.
+        self.refresh_cached_values();
         self.active_profile = profile;
     }
 
@@ -290,9 +301,14 @@ impl FasController {
         self.current_package.clear();
         self.active_profile = None;
         self.foreground_load = None;
-        // 恢复全局 margin 和 gears
+        // Restore global settings and keep the target inside the global gear set.
         self.fps_margin = self.cfg.fps_margin;
         self.fps_gears = self.cfg.fps_gears.clone();
+        if !self.fps_gears.iter().any(|&gear| (gear - self.current_target_fps).abs() < 0.5) {
+            self.current_target_fps = self.fps_gears.iter().copied()
+                .fold(60.0_f32, f32::max);
+        }
+        self.refresh_cached_values();
     }
 
     fn refresh_thermal_state(&mut self) {
@@ -413,5 +429,53 @@ mod thermal_tests {
         controller.set_temperature(f64::NAN);
         assert_eq!(controller.current_temperature, 90.0);
         assert!(controller.thermal_throttled);
+    }
+}
+
+#[cfg(test)]
+mod game_profile_tests {
+    use super::FasController;
+    use crate::fas_types::PerAppProfile;
+
+    #[test]
+    fn switching_from_custom_profile_to_unprofiled_app_restores_global_fas_settings() {
+        let mut controller = FasController::new();
+        controller.cfg.fps_gears = vec![30.0, 60.0, 90.0];
+        controller.cfg.fps_margin = 3.0;
+        controller.cfg.per_app_profiles.insert(
+            "game.custom".to_owned(),
+            PerAppProfile {
+                target_fps: Some(vec![30.0, 120.0]),
+                fps_margin: Some(5.0),
+            },
+        );
+
+        controller.set_game(10, "game.custom");
+        assert_eq!(controller.fps_gears, vec![30.0, 120.0]);
+        assert_eq!(controller.fps_margin, 5.0);
+        assert_eq!(controller.current_target_fps, 120.0);
+
+        controller.set_game(11, "game.default");
+        assert_eq!(controller.fps_gears, vec![30.0, 60.0, 90.0]);
+        assert_eq!(controller.fps_margin, 3.0);
+        assert_eq!(controller.current_target_fps, 90.0);
+        assert!((controller.cached_budget_ms - 1000.0 / 90.0).abs() < 0.001);
+        assert!((controller.cached_ema_budget - 1000.0 / 87.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn profile_without_optional_overrides_uses_global_values() {
+        let mut controller = FasController::new();
+        controller.cfg.fps_gears = vec![30.0, 60.0, 90.0];
+        controller.cfg.fps_margin = 4.0;
+        controller.cfg.per_app_profiles.insert(
+            "game.partial".to_owned(),
+            PerAppProfile::default(),
+        );
+
+        controller.set_game(12, "game.partial");
+        assert_eq!(controller.fps_gears, vec![30.0, 60.0, 90.0]);
+        assert_eq!(controller.fps_margin, 4.0);
+        assert!((controller.cached_ema_budget - 1000.0 / 56.0).abs() < 0.001);
     }
 }
