@@ -2,7 +2,7 @@
 import { ref, onMounted, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Bridge } from '@/utils/bridge';
-import { getPackagesInfo } from '@/kernelsu';
+import { getPackagesInfo, toast } from '@/kernelsu';
 import { useSchedulerStore } from '@/stores/scheduler';
 
 const { t } = useI18n();
@@ -49,7 +49,12 @@ onMounted(async () => {
     // 获取失败时降级显示包名，不影响主流程
   }
 
-  await store.initData();
+  try {
+    await store.initData();
+  } catch (e) {
+    // Keep the app list usable, but surface configuration read failures.
+    toast(t('load_failed'));
+  }
 });
 
 // 用应用名或包名都能搜到
