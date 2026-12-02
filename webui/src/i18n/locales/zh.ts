@@ -73,4 +73,5 @@ export default {
   name_empty: '名称不能为空',
   governor_exists: '调速器已存在',
   path_exists: 'path 已存在'
+  invalid_value: '请输入符合要求的有效数值。',
 } as const;
