@@ -18,6 +18,11 @@ const PATHS = {
   DAEMON_LOG: `${MODULE_BASE_PATH}/logs/daemon.log`
 };
 
+// Quote arbitrary text as one POSIX shell argument. Double quotes are not
+// sufficient because command and parameter substitutions remain active.
+const shellQuote = (value: string): string =>
+  "'" + value.replace(/'/g, "'\\''") + "'";
+
 const isDev = import.meta.env.DEV || typeof window.ksu === 'undefined';
 
 const RealBridge = {
@@ -31,13 +36,12 @@ const RealBridge = {
   },
 
   async readFile(path: string): Promise<string> {
-    const { errno, stdout } = await exec(`cat "${path}"`);
+    const { errno, stdout } = await exec(`cat -- ${shellQuote(path)}`);
     if (errno !== 0) throw new Error(i18n.global.t('read_failed', { path }) as string);
     return stdout;
   },
   async writeFile(path: string, content: string): Promise<void> {
-    const escapedContent = content.replace(/"/g, '\\"');
-    const { errno } = await exec(`echo "${escapedContent}" > "${path}"`);
+    const { errno } = await exec(`printf '%s' ${shellQuote(content)} > ${shellQuote(path)}`);
     if (errno !== 0) throw new Error(i18n.global.t('write_failed', { path }) as string);
   },
 
